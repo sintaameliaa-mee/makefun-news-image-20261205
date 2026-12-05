@@ -1,72 +1,95 @@
 #!/usr/bin/env python3
-"""news-image-20261205 entry (Python 3.13, standard library only).
+"""Hand in the 5 December front page.
 
-The entry is the front-page image in entry.png beside this file; the program
-copies it to /output/entry.png. The image was composed programmatically
-(PIL) from the verified news of Saturday 5 December 2026 — see README.md.
+The finished page sits beside this script as entry.png. This script
+checks that the page is a 1024-by-1024 PNG no larger than one mebibyte,
+then hands a copy to the output folder: /output/entry.png on the grader,
+or $MAKEFUN_OUTPUT_DIR/entry.png when that variable is set, which is how
+the hand-in is exercised outside the grader.
 
-Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-  mkdir -p out && MAKEFUN_OUTPUT_DIR=out python3 main.py
+The output folder is a mounted volume on the grader. This script never
+removes that folder itself; it makes the folder when it is missing and
+clears out only whatever is already inside it.
 """
+
 import os
 import shutil
 import struct
 import sys
 
-MAX_BYTES = 1048576
-MAX_W, MAX_H = 1024, 1024
+PAGE_NAME = "entry.png"
+SIZE_LIMIT = 1024 * 1024
+PAGE_WIDTH = 1024
+PAGE_HEIGHT = 1024
+DEFAULT_OUT = "/output"
 
 
-def picture_size(path):
-    """A PNG's width and height from its IHDR chunk, or None."""
-    with open(path, "rb") as f:
-        head = f.read(24)
-    if len(head) >= 24 and head[:8] == b"\x89PNG\r\n\x1a\n" \
-            and head[12:16] == b"IHDR":
-        w, h = struct.unpack(">II", head[16:24])
-        return w, h
-    return None
+def png_dimensions(path):
+    """Read (width, height) out of a PNG file, or None if it is not one."""
+    with open(path, "rb") as handle:
+        head = handle.read(33)
+    if len(head) < 33:
+        return None
+    if head[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    if head[12:16] != b"IHDR":
+        return None
+    width, height = struct.unpack(">II", head[16:24])
+    return width, height
 
 
-def main():
-    here = os.path.dirname(os.path.abspath(__file__))
-    src = os.path.join(here, "entry.png")
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    # Never remove the output directory itself: on the grader it is a
-    # mounted volume, and removing it fails. Only its contents are cleared.
-    os.makedirs(out_dir, exist_ok=True)
-    for name in os.listdir(out_dir):
-        p = os.path.join(out_dir, name)
-        if os.path.isdir(p) and not os.path.islink(p):
-            shutil.rmtree(p)
+def has_iend(path):
+    """True when the file ends with a proper IEND chunk (not truncated)."""
+    with open(path, "rb") as handle:
+        handle.seek(-12, os.SEEK_END)
+        tail = handle.read(12)
+    if len(tail) < 12:
+        return False
+    if tail[0:4] != b"\x00\x00\x00\x00" or tail[4:8] != b"IEND":
+        return False
+    return tail[8:12] == struct.pack(">I", 0xAE426082)
+
+
+def empty_contents(folder):
+    """Remove every entry inside folder, leaving folder itself in place."""
+    for name in os.listdir(folder):
+        target = os.path.join(folder, name)
+        if os.path.isdir(target) and not os.path.islink(target):
+            shutil.rmtree(target)
         else:
-            os.remove(p)
-    dst = os.path.join(out_dir, "entry.png")
-    shutil.copyfile(src, dst)
-    size = os.path.getsize(dst)
-    wh = picture_size(dst)
-    problems = []
-    if size > MAX_BYTES:
-        problems.append(
-            f"picture cap: entry.png is {size:,} bytes (max {MAX_BYTES:,})")
-    if wh is None:
-        problems.append(
-            "picture: entry.png is neither a PNG nor a JPEG whose size "
-            "can be read")
-    elif wh[0] > MAX_W or wh[1] > MAX_H:
-        problems.append(
-            f"picture cap: entry.png is {wh[0]}x{wh[1]} pixels "
-            f"(max {MAX_W}x{MAX_H})")
-    if problems:
-        dims = f", {wh[0]}x{wh[1]} pixels" if wh else ""
-        print(f"main.py: copied entry.png ({size:,} bytes{dims}), but the "
-              f"gate refuses it:", file=sys.stderr)
-        for problem in problems:
-            print(f"  {problem}", file=sys.stderr)
-        return
-    print(f"main.py: copied entry.png ({size:,} bytes, "
-          f"{wh[0]}x{wh[1]} pixels)")
+            os.remove(target)
 
 
-if __name__ == "__main__":
-    main()
+def hand_in():
+    """Validate entry.png and place a copy in the output folder."""
+    source = os.path.join(os.path.dirname(os.path.abspath(__file__)), PAGE_NAME)
+    if not os.path.isfile(source):
+        print(f"missing page: {source}", file=sys.stderr)
+        return 1
+    size = os.path.getsize(source)
+    if size > SIZE_LIMIT:
+        print(f"page too big: {size} bytes (limit {SIZE_LIMIT})", file=sys.stderr)
+        return 1
+    dims = png_dimensions(source)
+    if dims is None:
+        print("page is not a PNG file", file=sys.stderr)
+        return 1
+    if dims != (PAGE_WIDTH, PAGE_HEIGHT):
+        print(
+            f"page is {dims[0]}x{dims[1]}, want {PAGE_WIDTH}x{PAGE_HEIGHT}",
+            file=sys.stderr,
+        )
+        return 1
+    if not has_iend(source):
+        print("page is truncated: no IEND chunk at the end", file=sys.stderr)
+        return 1
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or DEFAULT_OUT
+    os.makedirs(out_dir, exist_ok=True)
+    empty_contents(out_dir)
+    dest = os.path.join(out_dir, PAGE_NAME)
+    shutil.copyfile(source, dest)
+    print(f"handed in {PAGE_NAME} ({size} bytes, {dims[0]}x{dims[1]}) -> {dest}")
+    return 0
+
+
+sys.exit(hand_in())

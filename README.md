@@ -128,16 +128,20 @@ missile debris in Riyadh (3 Dec, already in the 3 Dec entry).
 ## Verification
 
 - `entry.png`: 1024×1024 PNG, 130,563 bytes (limit 1,048,576).
-- `main.py` (Python 3.13, stdlib only) copies `entry.png` to
-  `/output/entry.png` (or `$MAKEFUN_OUTPUT_DIR`); it clears only the
-  output directory's *contents*, never the directory itself (the grader
-  mounts `/output`, so removing it fails EBUSY).
-- Two runs of `main.py` produce byte-identical output (verified with
-  `cmp`).
-- Mount-point repro (`unshare` + tmpfs as the output dir): exit 0, output
-  byte-identical.
-- The image was viewed directly: all headlines legible, no clipping, no
-  overlapping text.
+- `main.py` (Python 3.13, stdlib only) hands `entry.png` to the output
+  folder as `/output/entry.png` (or `$MAKEFUN_OUTPUT_DIR/entry.png`
+  outside the grader). Before copying it checks the file is really a
+  1024×1024 PNG under 1 MiB and ends with an IEND chunk, so a
+  truncated file is refused instead of handed in. It empties only what
+  is already inside the output folder; the folder itself is a mount on
+  the grader and is never removed.
+- Running `main.py` twice gives byte-identical output (checked with
+  `cmp`), and the output matches `entry.png` exactly.
+- Running it with a tmpfs volume mounted as the output folder
+  (`unshare` + tmpfs) exits 0 with byte-identical output — the mount
+  itself is never deleted.
+- The page was looked at directly: every headline reads clearly,
+  nothing is clipped or overlapping.
 
 ## Caveats
 
@@ -165,6 +169,7 @@ missile debris in Riyadh (3 Dec, already in the 3 Dec entry).
   2026-12-07T00:00:00Z (Sun 7 Dec 07:00 WIB), free entry.
 - Repo: `makefun-news-image-20261205` (public, created after the
   competition opened).
-- Program: `main.py` (Python 3.13, stdlib only); image drawn by
-  `../news05-draw/draw.py` (PIL, programmatic shapes + text).
+- Hand-in program: `main.py` (Python 3.13, stdlib only) — it validates
+  and copies the finished page; the page itself was drawn by
+  `../news05-draw/draw.py` (PIL, shapes and text laid out in code).
 - License: MIT (with SPDX line).
